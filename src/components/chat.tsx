@@ -8,19 +8,18 @@ import MessageList from './message-list';
 export default function Chat() {
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
-
+  const [error, setError] = useState('');
   // Optimistic user messages are shown immediately on submit so the UI
   // responds instantly without waiting for the SDK state to update.
   const [optimisticMessages, setOptimisticMessages] = useState<Message[]>([]);
 
-  const { messages, append } = useChat({
+  const { messages, append, isLoading } = useChat({
     api: '/api/chat',
     onFinish: () => {
       setIsGenerating(false);
       setOptimisticMessages([]);
     },
   });
-
   // Merge optimistic messages with SDK messages. Drop the optimistic copy once
   // the SDK has taken ownership (matched by content) to avoid duplicates.
   const displayMessages = useMemo(() => {
@@ -35,24 +34,40 @@ export default function Chat() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-
+    // Guard clause: prevents empty submissions
     if (!input) return;
+    // Clear any previous error when user retries
+    setError('');
 
     const content = input;
+    // Immediately clear input for better UX (optimistic behavior)
     setInput('');
+    // START LOADING STATE
+    // This is what drives:
+    // - disabling input/button
+    // - showing spinner
     setIsGenerating(true);
-
+    // Optimistic UI: show user message instantly before API returns
     const optimisticMsg: Message = {
       id: `opt-${Date.now()}`,
       role: 'user',
       content,
     };
-    setOptimisticMessages(prev => [...prev, optimisticMsg]);
 
+    setOptimisticMessages(prev => [...prev, optimisticMsg]);
     // Yield to the event loop so React can flush the optimistic update
     // before the SDK begins its own state transition.
-    setTimeout(() => {
-      void append({ role: 'user', content });
+    setTimeout(async () => {
+      try {
+        // Actual API call
+        await append({ role: 'user', content });
+      } catch (err) {
+        console.log('ERROR TRIGGERED');
+        setError('Something went wrong. Please try again.');
+      } finally {
+        setIsGenerating(false);
+        setOptimisticMessages([]);
+      }
     }, 0);
   };
 
@@ -79,6 +94,13 @@ export default function Chat() {
 
       <div className="bg-white border-t border-gray-200 px-6 py-4 flex-shrink-0">
         <div className="max-w-3xl mx-auto">
+
+          {error && (
+            <div role="alert" className="mb-3 text-sm text-red-600">
+              {error}
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="flex gap-3">
             <input
               type="text"
@@ -86,10 +108,13 @@ export default function Chat() {
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Enter a lesson plan topic (e.g. 'photosynthesis for 5th grade')…"
+              disabled={isLoading}
               className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
+
             <button
               type="submit"
+              disabled={isLoading}
               className="flex items-center justify-center w-10 h-10 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors flex-shrink-0"
               aria-label="Send message"
             >
